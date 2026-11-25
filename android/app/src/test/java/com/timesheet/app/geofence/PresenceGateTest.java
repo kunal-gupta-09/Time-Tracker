@@ -93,6 +93,66 @@ public class PresenceGateTest {
         assertEquals(D2, s.atOfficeDay);
     }
 
+    // ---------------- Punch-out time from the Wi-Fi drop ----------------
+
+    private static final long MIN = 60_000L;
+    private static final long T0 = 1_000_000_000_000L; // arbitrary epoch ms
+
+    @Test
+    public void punchOutTime_usesWifiDropWithinGap() {
+        // Arrived T0, Wi-Fi dropped at +8h, Android reported EXIT 4 min later.
+        long lost = T0 + 480 * MIN;
+        assertEquals(lost, PresenceGate.punchOutTime(lost + 4 * MIN, lost, T0));
+        // Exactly at the cap still counts.
+        assertEquals(lost, PresenceGate.punchOutTime(lost + 15 * MIN, lost, T0));
+    }
+
+    @Test
+    public void punchOutTime_fallsBackToExit() {
+        long exit = T0 + 480 * MIN;
+        // No drop recorded (mobile data off, job deferred).
+        assertEquals(exit, PresenceGate.punchOutTime(exit, 0L, T0));
+        // Dropped Wi-Fi in a meeting room an hour before actually leaving.
+        assertEquals(exit, PresenceGate.punchOutTime(exit, exit - 60 * MIN, T0));
+        // A drop from before the latest arrival is stale.
+        assertEquals(exit, PresenceGate.punchOutTime(exit, T0 - MIN, T0));
+        // Clock oddity: drop "after" the exit.
+        assertEquals(exit, PresenceGate.punchOutTime(exit, exit + MIN, T0));
+    }
+
+    @Test
+    public void rejoiningOfficeWifi_clearsDrop() {
+        State s = new State();
+        PresenceGate.onFence(s, true, OFFICE, OFFICE, D1);
+        s.wifiLostMs = T0; // cafeteria dead spot
+        // Back at the desk: already at office, so no event — but the drop is void.
+        assertEquals(Action.NONE, PresenceGate.onWifiJoined(s, OFFICE, OFFICE, D1));
+        assertEquals(0L, s.wifiLostMs);
+    }
+
+    @Test
+    public void otherWifi_doesNotClearDrop() {
+        State s = new State();
+        PresenceGate.onFence(s, true, OFFICE, OFFICE, D1);
+        s.wifiLostMs = T0;
+        PresenceGate.onWifiJoined(s, OFFICE, "CafeteriaGuest", D1);
+        assertEquals(T0, s.wifiLostMs);
+    }
+
+    @Test
+    public void exitAndArrival_clearDrop() {
+        State s = new State();
+        PresenceGate.onFence(s, true, OFFICE, OFFICE, D1);
+        s.wifiLostMs = T0;
+        assertEquals(Action.EMIT_EXIT, PresenceGate.onFence(s, false, OFFICE, null, D1));
+        assertEquals(0L, s.wifiLostMs);
+
+        s.wifiLostMs = T0; // leftover, e.g. restored from an old save
+        PresenceGate.onFence(s, true, OFFICE, null, D1);
+        assertEquals(Action.EMIT_ENTER, PresenceGate.onWifiJoined(s, OFFICE, OFFICE, D1));
+        assertEquals(0L, s.wifiLostMs);
+    }
+
     // ---------------- GPS-only mode (unchanged behaviour) ----------------
 
     @Test

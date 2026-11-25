@@ -21,9 +21,17 @@ public class WifiReceiver extends BroadcastReceiver {
         String today = GeofenceStore.localDate(now);
 
         PresenceGate.State state = GeofenceStore.getPresence(context);
-        PresenceGate.Action action =
-            PresenceGate.onWifiJoined(state, office.wifiSsid, WifiUtil.currentSsid(context), today);
+        String ssid = WifiUtil.currentSsid(context);
+        PresenceGate.Action action = PresenceGate.onWifiJoined(state, office.wifiSsid, ssid, today);
         GeofenceStore.savePresence(context, state);
+
+        // Reconnected to office Wi-Fi while already at the office (cafeteria →
+        // desk): the earlier drop was cleared by onWifiJoined; re-arm the job
+        // so the NEXT drop is caught. (A fresh arrival arms it in apply.)
+        if (action == PresenceGate.Action.NONE && state.atOffice
+            && PresenceGate.ssidMatches(office.wifiSsid, ssid)) {
+            WifiLostJob.schedule(context);
+        }
 
         AutoPunchEvents.apply(context, office, action, now);
     }

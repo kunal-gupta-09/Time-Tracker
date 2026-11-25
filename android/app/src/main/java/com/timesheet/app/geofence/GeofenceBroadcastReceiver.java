@@ -55,10 +55,21 @@ public class GeofenceBroadcastReceiver extends BroadcastReceiver {
         String currentSsid = office.wifiSsid == null ? null : WifiUtil.currentSsid(context);
 
         PresenceGate.State state = GeofenceStore.getPresence(context);
+        // Read before onFence: an EXIT clears it.
+        long wifiLostMs = state.wifiLostMs;
         PresenceGate.Action action = PresenceGate.onFence(
             state, inside, office.wifiSsid, currentSsid, GeofenceStore.localDate(ms));
         GeofenceStore.savePresence(context, state);
 
-        AutoPunchEvents.apply(context, office, action, ms);
+        boolean timedByWifi = false;
+        if (action == PresenceGate.Action.EMIT_EXIT) {
+            // Android reports EXIT late (often a kilometre down the road). If
+            // office Wi-Fi dropped shortly before, that is when the user left.
+            long out = PresenceGate.punchOutTime(ms, wifiLostMs, GeofenceStore.getLastEnterMs(context));
+            timedByWifi = out != ms;
+            ms = out;
+        }
+
+        AutoPunchEvents.apply(context, office, action, ms, timedByWifi);
     }
 }

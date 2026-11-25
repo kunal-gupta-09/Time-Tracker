@@ -17,8 +17,22 @@ package com.timesheet.app.geofence;
  * Departure is still the geofence EXIT: dropping Wi-Fi inside the building
  * (cafeteria, flaky signal) is ignored, which under first-in/last-out just
  * counts as time at work.
+ *
+ * Departure TIME, though, comes from Wi-Fi when it can: Android reports the
+ * geofence EXIT minutes late (often a kilometre down the road), while the
+ * moment the phone dropped off office Wi-Fi is when the user actually left the
+ * floor. WifiLostJobService records that moment in {@link State#wifiLostMs};
+ * {@link #punchOutTime} decides whether to trust it.
  */
 public final class PresenceGate {
+
+    /**
+     * Longest gap between losing office Wi-Fi and the geofence EXIT for which
+     * the Wi-Fi time is used. Covers walking down, the car park and Android's
+     * EXIT latency; a longer gap means the user stayed in the building after
+     * Wi-Fi dropped (dead spot, meeting room), so the EXIT time is truer.
+     */
+    public static final long MAX_WIFI_GAP_MS = 15 * 60_000L;
 
     public enum Action {
         /** Record an arrival (punch-in / re-entry). */
@@ -36,14 +50,42 @@ public final class PresenceGate {
         public boolean atOffice;
         /** Local "YYYY-MM-DD" on which atOffice became true. */
         public String atOfficeDay;
+        /**
+         * When the phone was last seen leaving office Wi-Fi since arriving or
+         * reconnecting; 0 = not since. Cleared by any reconnect, so it is always
+         * the latest drop.
+         */
+        public long wifiLostMs;
 
         public State() {}
 
         public State(boolean insideFence, boolean atOffice, String atOfficeDay) {
+            this(insideFence, atOffice, atOfficeDay, 0L);
+        }
+
+        public State(boolean insideFence, boolean atOffice, String atOfficeDay, long wifiLostMs) {
             this.insideFence = insideFence;
             this.atOffice = atOffice;
             this.atOfficeDay = atOfficeDay;
+            this.wifiLostMs = wifiLostMs;
         }
+    }
+
+    /**
+     * The time to record for a departure.
+     *
+     * @param exitMs      when the geofence EXIT happened
+     * @param wifiLostMs  when office Wi-Fi was lost (0 = unknown)
+     * @param notBeforeMs the latest arrival; a Wi-Fi drop before it is stale
+     * @return wifiLostMs if it is known and within {@link #MAX_WIFI_GAP_MS}
+     *     before the exit, otherwise exitMs
+     */
+    public static long punchOutTime(long exitMs, long wifiLostMs, long notBeforeMs) {
+        if (wifiLostMs <= 0) return exitMs;
+        if (wifiLostMs > exitMs) return exitMs;
+        if (wifiLostMs < notBeforeMs) return exitMs;
+        if (exitMs - wifiLostMs > MAX_WIFI_GAP_MS) return exitMs;
+        return wifiLostMs;
     }
 
     private PresenceGate() {}
@@ -77,6 +119,7 @@ public final class PresenceGate {
     private static Action arrive(State s, String today) {
         s.atOffice = true;
         s.atOfficeDay = today;
+        s.wifiLostMs = 0L;
         return Action.EMIT_ENTER;
     }
 
@@ -93,8 +136,10 @@ public final class PresenceGate {
         s.insideFence = inside;
 
         if (!inside) {
+            // The caller reads wifiLostMs for the punch-out time BEFORE this.
             s.atOffice = false;
             s.atOfficeDay = null;
+            s.wifiLostMs = 0L;
             if (normalizeSsid(configuredSsid) == null) return Action.EMIT_EXIT;
             // Wi-Fi mode: only someone who actually reached the office leaves
             // it. Walking through the lobby never punched in, so no punch-out.
@@ -120,6 +165,9 @@ public final class PresenceGate {
         // Same name outside the office geofence: a lookalike hotspot, or a
         // geofence state we don't know yet. Never an arrival.
         if (!s.insideFence) return Action.NONE;
+        // Back on office Wi-Fi: any earlier drop (cafeteria, dead spot) was
+        // not the departure. The next drop is the one that counts.
+        s.wifiLostMs = 0L;
         // Roaming between access points / reconnecting on the same floor.
         if (atOfficeToday(s, today)) return Action.NONE;
         return arrive(s, today);

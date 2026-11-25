@@ -344,6 +344,25 @@ Wi-Fi joins are delivered by a `ConnectivityManager` network callback
 the SSID needs the location permission that auto punch already has. In this
 mode, a session punched in by hand is not punched out automatically.
 
+**Punch-out time in Wi-Fi mode.** Android reports a geofence EXIT minutes
+late, often a kilometre into the drive home. The moment the phone left office
+Wi-Fi is the truer departure, so that time is used when it can be:
+
+| Situation | Punch-out time |
+|---|---|
+| Office Wi-Fi dropped ≤ 15 min before the EXIT | the Wi-Fi drop (notification says "left office Wi-Fi") |
+| Dropped more than 15 min before the EXIT (dead spot, stayed on) | the EXIT |
+| Reconnected to office Wi-Fi after a drop | that drop is forgotten; the next drop counts |
+| No drop recorded (mobile data off, job deferred) | the EXIT |
+
+Android never wakes a closed app when Wi-Fi is *lost*. Instead, each arrival
+(and each reconnect) schedules `WifiLostJob`, a JobScheduler job with a cellular
+network constraint, expedited on Android 12 and later. It runs when the phone
+falls back to mobile data, which is the moment office Wi-Fi drops, and records
+the time (`PresenceGate.State.wifiLostMs`). The rule itself is
+`PresenceGate.punchOutTime`. This is best effort; to check whether the job ran
+on a device, use `adb shell dumpsys jobscheduler | findstr timesheet`.
+
 **Robustness.**
 
 - Geofences are re-registered after reboot and app update (`BootReceiver`).

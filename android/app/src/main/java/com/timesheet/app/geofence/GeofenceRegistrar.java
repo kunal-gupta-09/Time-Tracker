@@ -75,9 +75,11 @@ public final class GeofenceRegistrar {
             .setCircularRegion(office.lat, office.lng, office.radius)
             .setExpirationDuration(Geofence.NEVER_EXPIRE)
             .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER | Geofence.GEOFENCE_TRANSITION_EXIT)
-            // Lets Android batch fixes; a minute of latency is fine for a timesheet
-            // and noticeably cheaper on battery.
-            .setNotificationResponsiveness(60_000)
+            // Report transitions as soon as Android notices them. Batching
+            // (60 s before) pushed the EXIT a kilometre down the road; geofencing
+            // stays on the fused low-power provider either way. In Wi-Fi mode
+            // the punch-out time comes from the Wi-Fi drop anyway (WifiLostJob).
+            .setNotificationResponsiveness(0)
             .build();
 
         GeofencingRequest request = new GeofencingRequest.Builder()
@@ -87,8 +89,12 @@ public final class GeofenceRegistrar {
 
         // Wi-Fi mode watches network connections too. Done here so BootReceiver
         // (which calls register) restores it after a reboot as well.
-        if (office.wifiSsid != null) registerWifi(app);
-        else unregisterWifi(app);
+        if (office.wifiSsid != null) {
+            registerWifi(app);
+        } else {
+            unregisterWifi(app);
+            WifiLostJob.cancel(app); // Switched to GPS-only mode.
+        }
 
         GeofencingClient client = LocationServices.getGeofencingClient(app);
         // Replace, not add alongside: remove first so a changed radius takes effect.
@@ -102,6 +108,7 @@ public final class GeofenceRegistrar {
         Context app = ctx.getApplicationContext();
         GeofenceStore.setRegisteredSignature(app, null);
         unregisterWifi(app);
+        WifiLostJob.cancel(app);
         return LocationServices.getGeofencingClient(app)
             .removeGeofences(Collections.singletonList(GEOFENCE_ID));
     }

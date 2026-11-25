@@ -35,6 +35,7 @@ public final class GeofenceStore {
     private static final String K_AT_OFFICE = "at_office";
     private static final String K_AT_OFFICE_DAY = "at_office_day";
     private static final String K_HINT_DAY = "hint_day";
+    private static final String K_WIFI_LOST_MS = "wifi_lost_ms";
 
     /** Bound so a phone that never opens the app can't grow this forever. */
     private static final int MAX_EVENTS = 500;
@@ -112,6 +113,7 @@ public final class GeofenceStore {
             .remove(K_AT_OFFICE)
             .remove(K_AT_OFFICE_DAY)
             .remove(K_HINT_DAY)
+            .remove(K_WIFI_LOST_MS)
             .apply();
     }
 
@@ -122,14 +124,16 @@ public final class GeofenceStore {
         return new PresenceGate.State(
             p.getBoolean(K_INSIDE_FENCE, false),
             p.getBoolean(K_AT_OFFICE, false),
-            p.getString(K_AT_OFFICE_DAY, null)
+            p.getString(K_AT_OFFICE_DAY, null),
+            p.getLong(K_WIFI_LOST_MS, 0L)
         );
     }
 
     public static synchronized void savePresence(Context ctx, PresenceGate.State s) {
         SharedPreferences.Editor e = prefs(ctx).edit()
             .putBoolean(K_INSIDE_FENCE, s.insideFence)
-            .putBoolean(K_AT_OFFICE, s.atOffice);
+            .putBoolean(K_AT_OFFICE, s.atOffice)
+            .putLong(K_WIFI_LOST_MS, s.wifiLostMs);
         if (s.atOfficeDay == null) e.remove(K_AT_OFFICE_DAY);
         else e.putString(K_AT_OFFICE_DAY, s.atOfficeDay);
         e.commit(); // Like events: must survive the receiver's process dying.
@@ -184,6 +188,12 @@ public final class GeofenceStore {
         }
         e.apply();
         return firstIn;
+    }
+
+    /** Time of the most recent recorded ENTER, or 0 if the last event wasn't one. */
+    public static synchronized long getLastEnterMs(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        return "enter".equals(p.getString(K_LAST_TYPE, null)) ? p.getLong(K_LAST_MS, 0L) : 0L;
     }
 
     /** The first ENTER today, or 0 if none yet. */

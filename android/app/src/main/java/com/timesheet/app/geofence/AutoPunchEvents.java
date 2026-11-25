@@ -17,12 +17,24 @@ final class AutoPunchEvents {
     private AutoPunchEvents() {}
 
     static void apply(Context context, GeofenceStore.Office office, PresenceGate.Action action, long ms) {
+        apply(context, office, action, ms, false);
+    }
+
+    /**
+     * @param exitTimedByWifi the EXIT's time is when office Wi-Fi dropped
+     *     (PresenceGate.punchOutTime), not the geofence report — say so.
+     */
+    static void apply(Context context, GeofenceStore.Office office, PresenceGate.Action action,
+                      long ms, boolean exitTimedByWifi) {
         switch (action) {
             case EMIT_ENTER:
-                record(context, office, "enter", ms);
+                record(context, office, "enter", ms, false);
+                // Wi-Fi mode: watch for the drop that will time the punch-out.
+                if (office.wifiSsid != null) WifiLostJob.schedule(context);
                 break;
             case EMIT_EXIT:
-                record(context, office, "exit", ms);
+                WifiLostJob.cancel(context);
+                record(context, office, "exit", ms, exitTimedByWifi);
                 break;
             case HINT:
                 hint(context, office, ms);
@@ -33,7 +45,8 @@ final class AutoPunchEvents {
         }
     }
 
-    private static void record(Context context, GeofenceStore.Office office, String type, long ms) {
+    private static void record(Context context, GeofenceStore.Office office, String type, long ms,
+                               boolean timedByWifi) {
         // Android occasionally re-delivers, or the fence flickers at its edge.
         // Same transition again shortly after adds nothing: first-in/last-out
         // is unchanged by a second ENTER, and the next EXIT carries the later time.
@@ -56,7 +69,8 @@ final class AutoPunchEvents {
                     "You arrived at the office. Open the app any time to see your day.");
             }
         } else {
-            AutoPunchNotifier.notify(context, "Punched out at " + time,
+            AutoPunchNotifier.notify(context,
+                "Punched out at " + time + (timedByWifi ? " (left office Wi-Fi)" : ""),
                 "You left the office. If you come back today, your first punch-in is kept.");
         }
 

@@ -64,6 +64,16 @@
             android:name=".geofence.WifiReceiver"
             android:exported="false" />
 
+        <!--
+          Auto punch, Wi-Fi mode: JobScheduler runs this when the phone falls
+          back to mobile data after arriving — i.e. office Wi-Fi dropped — to
+          time the punch-out. Only the system may bind it.
+        -->
+        <service
+            android:name=".geofence.WifiLostJobService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+
         <!-- Android drops geofences on reboot and on app update; re-register. -->
         <receiver
             android:name=".geofence.BootReceiver"
