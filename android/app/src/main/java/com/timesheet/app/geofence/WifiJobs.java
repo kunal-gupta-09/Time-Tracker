@@ -11,12 +11,16 @@ import android.util.Log;
 /**
  * The two JobScheduler jobs behind Wi-Fi mode, both run by WifiJobService.
  *
- * ARRIVAL — "run when the phone is on Wi-Fi", armed when the geofence says
- * we're in the building but not yet on office Wi-Fi. It's a second path to
- * punch-in besides WifiReceiver's connect callback, which some phones
- * delay or drop, and which can fire before Android reveals the Wi-Fi name.
- * If the name doesn't match yet, it re-checks every couple of minutes while
+ * ARRIVAL ("Wi-Fi job") — "run when the phone is on Wi-Fi", armed while the
+ * geofence says we're in the building and waiting for office Wi-Fi
+ * (PresenceGate.awaitingWifi): before arriving, or after a drop so the
+ * reconnect voids it. JobScheduler starts the app for it even when closed.
+ * If the name doesn't match, it re-checks every couple of minutes while
  * still in the building (bounded by MAX_ARRIVAL_ATTEMPTS).
+ *
+ * (A registerNetworkCallback(PendingIntent) listener was used before; it is
+ * one-shot on current Android — released ~5 s after first firing — so it
+ * was gone by the next arrival. Jobs are re-armed by this code each time.)
  *
  * LOST — "run when the phone is on mobile data", armed on arrival. Office
  * Wi-Fi dropping is what puts the phone on mobile data, so its run time is
@@ -51,7 +55,7 @@ final class WifiJobs {
     /** @param attempt 0 = immediate; later attempts wait RECHECK_DELAY_MS. */
     static void scheduleArrival(Context ctx, int attempt) {
         if (attempt >= MAX_ARRIVAL_ATTEMPTS) {
-            AutoPunchLog.log(ctx, "arrival-job", "giving up after " + attempt + " checks");
+            AutoPunchLog.log(ctx, "wifi-job", "giving up after " + attempt + " checks");
             return;
         }
         PersistableBundle extras = new PersistableBundle();
@@ -85,6 +89,21 @@ final class WifiJobs {
     static void cancelAll(Context ctx) {
         cancelArrival(ctx);
         cancelLost(ctx);
+    }
+
+    /**
+     * Arms whatever the stored state needs. Called on (re-)registration and
+     * app open, so jobs lost to a force-stop or update come back. Scheduling
+     * an existing job id replaces it, so this is idempotent.
+     */
+    static void rearm(Context ctx, GeofenceStore.Office office) {
+        if (office.wifiSsid == null) return;
+        long now = System.currentTimeMillis();
+        PresenceGate.State s = GeofenceStore.getPresence(ctx);
+        if (PresenceGate.awaitingWifi(s, office.wifiSsid, GeofenceStore.localDate(now))) {
+            scheduleArrival(ctx);
+        }
+        if (s.atOffice && s.wifiLostMs == 0L) scheduleLost(ctx);
     }
 
     // ---------------- Plumbing ----------------

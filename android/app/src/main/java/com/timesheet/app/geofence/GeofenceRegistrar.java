@@ -6,9 +6,6 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.net.ConnectivityManager;
-import android.net.NetworkCapabilities;
-import android.net.NetworkRequest;
 import android.os.Build;
 
 import androidx.core.content.ContextCompat;
@@ -87,14 +84,11 @@ public final class GeofenceRegistrar {
             .addGeofence(fence)
             .build();
 
-        // Wi-Fi mode watches network connections too. Done here so BootReceiver
-        // (which calls register) restores it after a reboot as well.
-        if (office.wifiSsid != null) {
-            registerWifi(app);
-        } else {
-            unregisterWifi(app);
-            WifiJobs.cancelAll(app); // Switched to GPS-only mode.
-        }
+        // Wi-Fi mode's network checks are JobScheduler jobs (WifiJobs). Re-arm
+        // whichever the current state needs — register runs on office change,
+        // app update and reboot — or drop them in GPS-only mode.
+        if (office.wifiSsid != null) WifiJobs.rearm(app, office);
+        else WifiJobs.cancelAll(app);
 
         GeofencingClient client = LocationServices.getGeofencingClient(app);
         // Replace, not add alongside: remove first so a changed radius takes effect.
@@ -114,7 +108,6 @@ public final class GeofenceRegistrar {
     public static Task<Void> unregister(Context ctx) {
         Context app = ctx.getApplicationContext();
         GeofenceStore.setRegisteredSignature(app, null);
-        unregisterWifi(app);
         WifiJobs.cancelAll(app);
         return LocationServices.getGeofencingClient(app)
             .removeGeofences(Collections.singletonList(GEOFENCE_ID));
@@ -122,47 +115,15 @@ public final class GeofenceRegistrar {
 
     // ---------------- Office Wi-Fi (PresenceGate's second signal) ----------------
 
-    /** PendingIntent-based network callbacks need API 23. */
+    /**
+     * Wi-Fi mode needs API 23 (ConnectivityManager.getActiveNetwork).
+     *
+     * Note: Wi-Fi connects are detected with JobScheduler network constraints,
+     * not registerNetworkCallback(PendingIntent) — on current Android that
+     * callback is one-shot (released ~5 s after it first fires), so it was
+     * silently gone by the next morning's arrival.
+     */
     public static boolean wifiSupported() {
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M;
-    }
-
-    private static PendingIntent wifiPendingIntent(Context ctx) {
-        Intent intent = new Intent(ctx, WifiReceiver.class);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        // ConnectivityManager adds the network extras, so it must be mutable.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) flags |= PendingIntent.FLAG_MUTABLE;
-        return PendingIntent.getBroadcast(ctx, 1, intent, flags);
-    }
-
-    /**
-     * Delivered to WifiReceiver whenever a Wi-Fi network becomes available,
-     * including with the app killed. Registering the same PendingIntent again
-     * replaces the earlier request, so this is safe to call repeatedly.
-     */
-    static void registerWifi(Context ctx) {
-        if (!wifiSupported()) return;
-        ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
-        if (cm == null) return;
-        NetworkRequest req = new NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .build();
-        try {
-            cm.registerNetworkCallback(req, wifiPendingIntent(ctx));
-        } catch (RuntimeException e) {
-            // e.g. TooManyRequestsException on a misbehaving device. GPS still works.
-            AutoPunchLog.log(ctx, "register", "Wi-Fi callback FAILED: " + e);
-        }
-    }
-
-    private static void unregisterWifi(Context ctx) {
-        if (!wifiSupported()) return;
-        ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
-        if (cm == null) return;
-        try {
-            cm.unregisterNetworkCallback(wifiPendingIntent(ctx));
-        } catch (RuntimeException ignored) {
-            // Wasn't registered.
-        }
     }
 }

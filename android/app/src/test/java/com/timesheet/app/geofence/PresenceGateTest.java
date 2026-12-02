@@ -166,6 +166,12 @@ public class PresenceGateTest {
         assertFalse(PresenceGate.awaitingWifi(s, OFFICE, D1));      // arrived: stop
         // Stale arrival from yesterday doesn't stop today's checks.
         assertTrue(PresenceGate.awaitingWifi(s, OFFICE, D2));
+        // Arrived, then Wi-Fi dropped inside the building: watch for the
+        // reconnect that voids the drop.
+        s.wifiLostMs = T0;
+        assertTrue(PresenceGate.awaitingWifi(s, OFFICE, D1));
+        PresenceGate.onWifiJoined(s, OFFICE, OFFICE, D1);
+        assertFalse(PresenceGate.awaitingWifi(s, OFFICE, D1));
     }
 
     // ---------------- GPS-only mode (unchanged behaviour) ----------------

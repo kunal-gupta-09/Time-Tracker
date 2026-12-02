@@ -56,15 +56,6 @@
             android:exported="false" />
 
         <!--
-          Auto punch, Wi-Fi mode: told by ConnectivityManager when the phone
-          joins a Wi-Fi network, so arrival can require the office Wi-Fi as
-          well as the geofence (shared buildings). Not exported.
-        -->
-        <receiver
-            android:name=".geofence.WifiReceiver"
-            android:exported="false" />
-
-        <!--
           Auto punch, Wi-Fi mode: JobScheduler jobs (WifiJobs) that re-check
           for the office Wi-Fi on arrival and time the punch-out when it
           drops. Only the system may bind it.

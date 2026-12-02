@@ -339,17 +339,23 @@ rules before any event is recorded, so the JS rules above are unchanged.
 | Losing Wi-Fi inside the building | ignored |
 | Leaving the geofence without ever reaching the office | ignored |
 
-Wi-Fi joins are delivered by a `ConnectivityManager` network callback
-(`WifiReceiver`, PendingIntent-based, works with the app killed, API 23+). Reading
-the SSID needs the location permission that auto punch already has. Some phones
-drop that callback, or fire it before the network name can be read, so there
-are two more arrival paths. While the phone is inside the geofence and not yet
-arrived, `WifiJobs` schedules an arrival job that runs whenever the phone is on
-Wi-Fi and re-checks every 2 minutes, for up to about 2 hours. Opening the app
-also re-checks (`Geofence.recheck`). **Auto punch → Diagnostics** shows a log of
-each transition, callback and job, with the Wi-Fi name Android reported. Use it
-to explain a missed punch without adb. In this
-mode, a session punched in by hand is not punched out automatically.
+Wi-Fi joins are detected with JobScheduler, not a network callback. While the
+phone is inside the geofence and waiting for office Wi-Fi (not yet arrived, or
+arrived but Wi-Fi has dropped), `WifiJobs` keeps a job armed with a "Wi-Fi
+network" constraint. Android starts the app for it when Wi-Fi connects, even
+if the app is closed. The job reads the network name. If it isn't the office
+network, the job re-checks every 2 minutes, for up to about 2 hours. Opening
+the app also checks (`Geofence.recheck`) and re-arms the jobs. Reading the
+network name needs the location permission that auto punch already has
+(verified readable in the background on a Pixel 8 running Android 17).
+
+Why not `registerNetworkCallback(PendingIntent)`: on current Android it is
+one-shot. ConnectivityService releases it about 5 s after it first fires. It
+was used up by the first Wi-Fi join, so by the next morning it was gone.
+
+**Auto punch → Diagnostics** shows a log of each transition and job, with the
+Wi-Fi name Android reported. Use it to explain a missed punch without adb. In
+this mode, a session punched in by hand is not punched out automatically.
 
 **Punch-out time in Wi-Fi mode.** Android reports a geofence EXIT minutes
 late, often a kilometre into the drive home. The moment the phone left office

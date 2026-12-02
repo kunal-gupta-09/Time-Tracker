@@ -117,12 +117,15 @@ public final class PresenceGate {
     }
 
     /**
-     * In Wi-Fi mode: in the building but not yet counted as arrived — waiting
-     * for the office Wi-Fi. While true, WifiJobs keeps re-checking the Wi-Fi
-     * name in case the connect callback was missed or the name was hidden.
+     * In Wi-Fi mode, inside the building and waiting for the office Wi-Fi:
+     * either not yet arrived today, or arrived but Wi-Fi has since dropped
+     * (a reconnect must clear that drop so it doesn't time the punch-out).
+     * While true, WifiJobs' Wi-Fi job checks the network name whenever the
+     * phone is on Wi-Fi.
      */
     public static boolean awaitingWifi(State s, String configuredSsid, String today) {
-        return normalizeSsid(configuredSsid) != null && s.insideFence && !atOfficeToday(s, today);
+        return normalizeSsid(configuredSsid) != null && s.insideFence
+            && (!atOfficeToday(s, today) || s.wifiLostMs > 0);
     }
 
     private static Action arrive(State s, String today) {
@@ -167,7 +170,7 @@ public final class PresenceGate {
         return Action.HINT;
     }
 
-    /** The phone connected to a Wi-Fi network. */
+    /** The phone is on a Wi-Fi network (WifiJobs' Wi-Fi job, or app open). */
     public static Action onWifiJoined(State s, String configuredSsid, String joinedSsid, String today) {
         if (normalizeSsid(configuredSsid) == null) return Action.NONE; // GPS-only mode
         if (!ssidMatches(configuredSsid, joinedSsid)) return Action.NONE;

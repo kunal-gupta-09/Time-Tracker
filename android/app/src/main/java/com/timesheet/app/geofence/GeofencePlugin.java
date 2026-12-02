@@ -227,10 +227,10 @@ public class GeofencePlugin extends Plugin {
         GeofenceStore.saveOffice(getContext(), office);
 
         if (office.signature().equals(GeofenceStore.getRegisteredSignature(getContext()))) {
-            // The geofence is live, but the Wi-Fi callback can be dropped by
-            // the system (force-stop, aggressive battery managers) without us
-            // knowing. Re-registering it is idempotent and cheap.
-            if (office.wifiSsid != null) GeofenceRegistrar.registerWifi(getContext());
+            // The geofence is live, but Wi-Fi mode's jobs can be dropped by
+            // the system (force-stop) without us knowing. Re-arming is
+            // idempotent and cheap.
+            WifiJobs.rearm(getContext(), office);
             JSObject o = new JSObject();
             o.put("registered", true);
             call.resolve(o);
@@ -304,17 +304,16 @@ public class GeofencePlugin extends Plugin {
         String today = GeofenceStore.localDate(now);
         PresenceGate.State state = GeofenceStore.getPresence(getContext());
 
-        if (office == null || !PresenceGate.awaitingWifi(state, office.wifiSsid, today)) {
-            o.put("action", PresenceGate.Action.NONE.toString());
-            call.resolve(o);
-            return;
+        PresenceGate.Action action = PresenceGate.Action.NONE;
+        if (office != null && PresenceGate.awaitingWifi(state, office.wifiSsid, today)) {
+            String ssid = WifiUtil.currentSsid(getContext());
+            action = PresenceGate.onWifiJoined(state, office.wifiSsid, ssid, today);
+            GeofenceStore.savePresence(getContext(), state);
+            AutoPunchLog.log(getContext(), "app-open", AutoPunchLog.describeWifi(getContext()) + " -> " + action);
+            AutoPunchEvents.apply(getContext(), office, action, now);
         }
-
-        String ssid = WifiUtil.currentSsid(getContext());
-        PresenceGate.Action action = PresenceGate.onWifiJoined(state, office.wifiSsid, ssid, today);
-        GeofenceStore.savePresence(getContext(), state);
-        AutoPunchLog.log(getContext(), "app-open", AutoPunchLog.describeWifi(getContext()) + " -> " + action);
-        AutoPunchEvents.apply(getContext(), office, action, now);
+        // Whatever happened, make sure the right background check is armed.
+        if (office != null) WifiJobs.rearm(getContext(), office);
 
         o.put("action", action.toString());
         call.resolve(o);
