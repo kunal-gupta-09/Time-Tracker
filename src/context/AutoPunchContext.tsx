@@ -56,6 +56,9 @@ export function AutoPunchProvider({ children }: { children: ReactNode }) {
     }
     drainingRef.current = true;
     try {
+      // Catch a Wi-Fi-mode arrival the background path missed. Records a
+      // native event (if any) that the loop below then applies.
+      await Geofence.recheck().catch((err) => console.warn("Auto punch recheck failed", err));
       do {
         drainAgainRef.current = false;
         const result = await processPendingEvents(userId);

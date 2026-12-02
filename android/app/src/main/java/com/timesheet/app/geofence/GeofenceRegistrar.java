@@ -93,22 +93,29 @@ public final class GeofenceRegistrar {
             registerWifi(app);
         } else {
             unregisterWifi(app);
-            WifiLostJob.cancel(app); // Switched to GPS-only mode.
+            WifiJobs.cancelAll(app); // Switched to GPS-only mode.
         }
 
         GeofencingClient client = LocationServices.getGeofencingClient(app);
         // Replace, not add alongside: remove first so a changed radius takes effect.
         return client.removeGeofences(Collections.singletonList(GEOFENCE_ID))
             .continueWithTask(t -> client.addGeofences(request, pendingIntent(app)))
-            .addOnSuccessListener(v -> GeofenceStore.setRegisteredSignature(app, office.signature()))
-            .addOnFailureListener(e -> GeofenceStore.setRegisteredSignature(app, null));
+            .addOnSuccessListener(v -> {
+                GeofenceStore.setRegisteredSignature(app, office.signature());
+                AutoPunchLog.log(app, "register", "geofence " + (int) office.radius + " m"
+                    + (office.wifiSsid == null ? ", GPS only" : ", Wi-Fi \"" + office.wifiSsid + "\""));
+            })
+            .addOnFailureListener(e -> {
+                GeofenceStore.setRegisteredSignature(app, null);
+                AutoPunchLog.log(app, "register", "FAILED: " + e.getMessage());
+            });
     }
 
     public static Task<Void> unregister(Context ctx) {
         Context app = ctx.getApplicationContext();
         GeofenceStore.setRegisteredSignature(app, null);
         unregisterWifi(app);
-        WifiLostJob.cancel(app);
+        WifiJobs.cancelAll(app);
         return LocationServices.getGeofencingClient(app)
             .removeGeofences(Collections.singletonList(GEOFENCE_ID));
     }
@@ -133,7 +140,7 @@ public final class GeofenceRegistrar {
      * including with the app killed. Registering the same PendingIntent again
      * replaces the earlier request, so this is safe to call repeatedly.
      */
-    private static void registerWifi(Context ctx) {
+    static void registerWifi(Context ctx) {
         if (!wifiSupported()) return;
         ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
         if (cm == null) return;
@@ -144,7 +151,7 @@ public final class GeofenceRegistrar {
             cm.registerNetworkCallback(req, wifiPendingIntent(ctx));
         } catch (RuntimeException e) {
             // e.g. TooManyRequestsException on a misbehaving device. GPS still works.
-            android.util.Log.w("AutoPunch", "Wi-Fi callback registration failed", e);
+            AutoPunchLog.log(ctx, "register", "Wi-Fi callback FAILED: " + e);
         }
     }
 

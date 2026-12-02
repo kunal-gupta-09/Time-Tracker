@@ -29,11 +29,15 @@ final class AutoPunchEvents {
         switch (action) {
             case EMIT_ENTER:
                 record(context, office, "enter", ms, false);
-                // Wi-Fi mode: watch for the drop that will time the punch-out.
-                if (office.wifiSsid != null) WifiLostJob.schedule(context);
+                // Wi-Fi mode: arrived, so stop waiting for Wi-Fi and start
+                // watching for the drop that will time the punch-out.
+                if (office.wifiSsid != null) {
+                    WifiJobs.cancelArrival(context);
+                    WifiJobs.scheduleLost(context);
+                }
                 break;
             case EMIT_EXIT:
-                WifiLostJob.cancel(context);
+                WifiJobs.cancelAll(context);
                 record(context, office, "exit", ms, exitTimedByWifi);
                 break;
             case HINT:

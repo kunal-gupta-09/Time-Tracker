@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.location.Location;
-import android.util.Log;
 
 import com.google.android.gms.location.Geofence;
 import com.google.android.gms.location.GeofenceStatusCodes;
@@ -20,13 +19,12 @@ import com.google.android.gms.location.GeofencingEvent;
  */
 public class GeofenceBroadcastReceiver extends BroadcastReceiver {
 
-    private static final String TAG = "AutoPunch";
-
     @Override
     public void onReceive(Context context, Intent intent) {
         GeofencingEvent event = GeofencingEvent.fromIntent(intent);
         if (event == null || event.hasError()) {
-            Log.w(TAG, "Geofence error: " + (event == null ? "null event" : event.getErrorCode()));
+            AutoPunchLog.log(context, "geofence",
+                "error " + (event == null ? "null event" : event.getErrorCode()));
             // Location was switched off: Android has dropped our geofence.
             // Forget the registration so the next app open re-adds it.
             if (event != null
@@ -61,13 +59,30 @@ public class GeofenceBroadcastReceiver extends BroadcastReceiver {
             state, inside, office.wifiSsid, currentSsid, GeofenceStore.localDate(ms));
         GeofenceStore.savePresence(context, state);
 
+        String today = GeofenceStore.localDate(ms);
+        AutoPunchLog.log(context, "geofence", (inside ? "ENTER" : "EXIT")
+            + " at " + GeofenceStore.localTime(ms)
+            + (office.wifiSsid == null ? "" : " " + AutoPunchLog.describeWifi(context))
+            + " -> " + action + " (" + AutoPunchLog.describe(state) + ")");
+
         boolean timedByWifi = false;
         if (action == PresenceGate.Action.EMIT_EXIT) {
             // Android reports EXIT late (often a kilometre down the road). If
             // office Wi-Fi dropped shortly before, that is when the user left.
             long out = PresenceGate.punchOutTime(ms, wifiLostMs, GeofenceStore.getLastEnterMs(context));
             timedByWifi = out != ms;
+            if (timedByWifi) {
+                AutoPunchLog.log(context, "geofence", "punch-out timed by Wi-Fi drop: "
+                    + GeofenceStore.localTime(out));
+            }
             ms = out;
+        } else if (!inside) {
+            WifiJobs.cancelAll(context); // Left without arriving: stop waiting.
+        } else if (PresenceGate.awaitingWifi(state, office.wifiSsid, today)) {
+            // In the building, not on office Wi-Fi (or its name was hidden).
+            // Don't rely on the connect callback alone: also check whenever
+            // the phone is on Wi-Fi, and keep re-checking for a while.
+            WifiJobs.scheduleArrival(context);
         }
 
         AutoPunchEvents.apply(context, office, action, ms, timedByWifi);

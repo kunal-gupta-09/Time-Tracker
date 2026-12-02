@@ -153,6 +153,21 @@ public class PresenceGateTest {
         assertEquals(0L, s.wifiLostMs);
     }
 
+    @Test
+    public void awaitingWifi_onlyInsideAndNotYetArrived() {
+        State s = new State();
+        assertFalse(PresenceGate.awaitingWifi(s, OFFICE, D1));      // outside
+        PresenceGate.onFence(s, true, OFFICE, null, D1);           // hint
+        assertTrue(PresenceGate.awaitingWifi(s, OFFICE, D1));       // keep checking
+        assertFalse(PresenceGate.awaitingWifi(s, null, D1));        // GPS-only: never
+        // Name was hidden on the first look, readable on a re-check.
+        assertEquals(Action.NONE, PresenceGate.onWifiJoined(s, OFFICE, null, D1));
+        assertEquals(Action.EMIT_ENTER, PresenceGate.onWifiJoined(s, OFFICE, OFFICE, D1));
+        assertFalse(PresenceGate.awaitingWifi(s, OFFICE, D1));      // arrived: stop
+        // Stale arrival from yesterday doesn't stop today's checks.
+        assertTrue(PresenceGate.awaitingWifi(s, OFFICE, D2));
+    }
+
     // ---------------- GPS-only mode (unchanged behaviour) ----------------
 
     @Test

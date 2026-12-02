@@ -51,6 +51,14 @@ export interface GeofenceStatus {
   lastEvent?: { type: GeofenceEventType; timestampMs: number };
 }
 
+/** What the native side saw and decided, for explaining a missed punch. */
+export interface AutoPunchDiagnostics {
+  /** Oldest first. */
+  lines: string[];
+  /** Device, permissions, office and presence state, current Wi-Fi. */
+  snapshot: string;
+}
+
 interface GeofencePlugin {
   requestLocation(): Promise<GeofencePermissions>;
   requestBackgroundLocation(): Promise<GeofencePermissions>;
@@ -67,6 +75,9 @@ interface GeofencePlugin {
   getPendingEvents(): Promise<{ events: GeofenceEvent[] }>;
   ackEvents(opts: { ids: string[] }): Promise<void>;
   showNotification(opts: { title: string; body: string }): Promise<void>;
+  recheck(): Promise<{ action: string }>;
+  getDiagnostics(): Promise<AutoPunchDiagnostics>;
+  clearDiagnostics(): Promise<void>;
   addListener(
     event: "geofenceEvent",
     cb: (ev: GeofenceEvent) => void
@@ -117,6 +128,18 @@ export const Geofence = {
     geofenceSupported && ids.length > 0 ? Native.ackEvents({ ids }) : Promise.resolve(),
   showNotification: (title: string, body: string) =>
     geofenceSupported ? Native.showNotification({ title, body }) : Promise.resolve(),
+  /**
+   * Wi-Fi mode backstop on app open: punches in if inside the office area and
+   * on the office Wi-Fi but the background path missed it.
+   */
+  recheck: async (): Promise<void> => {
+    if (geofenceSupported) await Native.recheck();
+  },
+  getDiagnostics: (): Promise<AutoPunchDiagnostics> =>
+    geofenceSupported
+      ? Native.getDiagnostics()
+      : Promise.resolve({ lines: [], snapshot: "Auto punch needs the Android app." }),
+  clearDiagnostics: () => (geofenceSupported ? Native.clearDiagnostics() : Promise.resolve()),
   /** Live events while the app is running. Returns an unsubscribe function. */
   onEvent: (cb: (ev: GeofenceEvent) => void): (() => void) => {
     if (!geofenceSupported) return () => {};

@@ -341,7 +341,14 @@ rules before any event is recorded, so the JS rules above are unchanged.
 
 Wi-Fi joins are delivered by a `ConnectivityManager` network callback
 (`WifiReceiver`, PendingIntent-based, works with the app killed, API 23+). Reading
-the SSID needs the location permission that auto punch already has. In this
+the SSID needs the location permission that auto punch already has. Some phones
+drop that callback, or fire it before the network name can be read, so there
+are two more arrival paths. While the phone is inside the geofence and not yet
+arrived, `WifiJobs` schedules an arrival job that runs whenever the phone is on
+Wi-Fi and re-checks every 2 minutes, for up to about 2 hours. Opening the app
+also re-checks (`Geofence.recheck`). **Auto punch → Diagnostics** shows a log of
+each transition, callback and job, with the Wi-Fi name Android reported. Use it
+to explain a missed punch without adb. In this
 mode, a session punched in by hand is not punched out automatically.
 
 **Punch-out time in Wi-Fi mode.** Android reports a geofence EXIT minutes

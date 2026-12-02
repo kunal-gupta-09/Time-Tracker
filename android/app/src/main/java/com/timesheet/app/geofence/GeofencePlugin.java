@@ -227,6 +227,10 @@ public class GeofencePlugin extends Plugin {
         GeofenceStore.saveOffice(getContext(), office);
 
         if (office.signature().equals(GeofenceStore.getRegisteredSignature(getContext()))) {
+            // The geofence is live, but the Wi-Fi callback can be dropped by
+            // the system (force-stop, aggressive battery managers) without us
+            // knowing. Re-registering it is idempotent and cheap.
+            if (office.wifiSsid != null) GeofenceRegistrar.registerWifi(getContext());
             JSObject o = new JSObject();
             o.put("registered", true);
             call.resolve(o);
@@ -284,6 +288,69 @@ public class GeofencePlugin extends Plugin {
             o.put("lastEvent", last);
         }
         call.resolve(o);
+    }
+
+    /**
+     * Wi-Fi mode backstop, run whenever the app comes to the foreground: if
+     * we're inside the office geofence, not yet arrived, and on the office
+     * Wi-Fi, that's the arrival the background path missed. In the foreground
+     * Android always reveals the Wi-Fi name. Resolves { action }.
+     */
+    @PluginMethod
+    public void recheck(PluginCall call) {
+        JSObject o = new JSObject();
+        GeofenceStore.Office office = GeofenceStore.getOffice(getContext());
+        long now = System.currentTimeMillis();
+        String today = GeofenceStore.localDate(now);
+        PresenceGate.State state = GeofenceStore.getPresence(getContext());
+
+        if (office == null || !PresenceGate.awaitingWifi(state, office.wifiSsid, today)) {
+            o.put("action", PresenceGate.Action.NONE.toString());
+            call.resolve(o);
+            return;
+        }
+
+        String ssid = WifiUtil.currentSsid(getContext());
+        PresenceGate.Action action = PresenceGate.onWifiJoined(state, office.wifiSsid, ssid, today);
+        GeofenceStore.savePresence(getContext(), state);
+        AutoPunchLog.log(getContext(), "app-open", AutoPunchLog.describeWifi(getContext()) + " -> " + action);
+        AutoPunchEvents.apply(getContext(), office, action, now);
+
+        o.put("action", action.toString());
+        call.resolve(o);
+    }
+
+    /** Recent native log lines (newest last) plus a snapshot of the state. */
+    @PluginMethod
+    public void getDiagnostics(PluginCall call) {
+        JSObject o = new JSObject();
+        JSONArray lines = AutoPunchLog.lines(getContext());
+        JSArray arr = new JSArray();
+        for (int i = 0; i < lines.length(); i++) arr.put(lines.optString(i));
+        o.put("lines", arr);
+
+        GeofenceStore.Office office = GeofenceStore.getOffice(getContext());
+        PresenceGate.State state = GeofenceStore.getPresence(getContext());
+        StringBuilder snap = new StringBuilder();
+        snap.append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT)
+            .append("), ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
+        snap.append("location=").append(locationState())
+            .append(" background=").append(backgroundState())
+            .append(" notifications=").append(notificationState()).append('\n');
+        snap.append("office=").append(office == null ? "none"
+            : (int) office.radius + " m" + (office.wifiSsid == null ? ", GPS only" : ", Wi-Fi \"" + office.wifiSsid + "\""))
+            .append(" registered=").append(office != null
+                && office.signature().equals(GeofenceStore.getRegisteredSignature(getContext()))).append('\n');
+        snap.append(AutoPunchLog.describe(state)).append('\n');
+        snap.append("now ").append(AutoPunchLog.describeWifi(getContext()));
+        o.put("snapshot", snap.toString());
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void clearDiagnostics(PluginCall call) {
+        AutoPunchLog.clear(getContext());
+        call.resolve();
     }
 
     // ---------------- Event drain ----------------

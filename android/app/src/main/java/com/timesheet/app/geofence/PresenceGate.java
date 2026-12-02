@@ -112,8 +112,17 @@ public final class PresenceGate {
      * earlier day (an EXIT Android never delivered) must not block today's
      * arrival.
      */
-    private static boolean atOfficeToday(State s, String today) {
+    public static boolean atOfficeToday(State s, String today) {
         return s.atOffice && today.equals(s.atOfficeDay);
+    }
+
+    /**
+     * In Wi-Fi mode: in the building but not yet counted as arrived — waiting
+     * for the office Wi-Fi. While true, WifiJobs keeps re-checking the Wi-Fi
+     * name in case the connect callback was missed or the name was hidden.
+     */
+    public static boolean awaitingWifi(State s, String configuredSsid, String today) {
+        return normalizeSsid(configuredSsid) != null && s.insideFence && !atOfficeToday(s, today);
     }
 
     private static Action arrive(State s, String today) {

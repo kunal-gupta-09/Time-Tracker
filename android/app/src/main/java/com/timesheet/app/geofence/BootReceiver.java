@@ -25,6 +25,8 @@ public class BootReceiver extends BroadcastReceiver {
 
         GeofenceStore.Office office = GeofenceStore.getOffice(context);
         if (office == null) return;
+        AutoPunchLog.log(context, "boot",
+            Intent.ACTION_BOOT_COMPLETED.equals(action) ? "phone restarted" : "app updated");
 
         PendingResult pending = goAsync();
         GeofenceRegistrar.register(context, office, false)

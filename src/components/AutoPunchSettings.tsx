@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useAutoPunch } from "../context/AutoPunchContext";
-import { Geofence, type GeofencePermissions } from "../lib/geofence";
+import { Geofence, type AutoPunchDiagnostics, type GeofencePermissions } from "../lib/geofence";
 import {
   saveOffice,
   deleteOffice,
@@ -470,6 +470,8 @@ export default function AutoPunchSettings() {
             <li>Only your office point and your punch times are stored — never a location history.</li>
           </ul>
         </details>
+
+        {office && <AutoPunchDiagnosticsPanel />}
       </div>
 
       {/* Prominent disclosure (Google Play background-location policy) */}
@@ -547,5 +549,70 @@ export default function AutoPunchSettings() {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * What the phone saw and decided for recent auto punch events, so a missed
+ * punch can be explained ("Wi-Fi name hidden", "callback never came", …)
+ * without a USB cable. Loads only when opened.
+ */
+function AutoPunchDiagnosticsPanel() {
+  const [diag, setDiag] = useState<AutoPunchDiagnostics | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  async function load() {
+    setDiag(await Geofence.getDiagnostics());
+  }
+
+  async function copy() {
+    if (!diag) return;
+    const text = `${diag.snapshot}\n\n${diag.lines.join("\n")}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked: the text is on screen to select by hand.
+    }
+  }
+
+  async function clear() {
+    await Geofence.clearDiagnostics();
+    await load();
+  }
+
+  return (
+    <details
+      className="mt-2 text-[11px] text-slate-400"
+      onToggle={(e) => {
+        if ((e.target as HTMLDetailsElement).open) void load();
+      }}
+    >
+      <summary className="cursor-pointer">Diagnostics</summary>
+      {!diag ? (
+        <p className="mt-2">Loading…</p>
+      ) : (
+        <div className="mt-2 space-y-2">
+          <pre className="whitespace-pre-wrap break-words bg-slate-50 rounded-lg p-2 text-slate-600">
+            {diag.snapshot}
+          </pre>
+          <pre className="whitespace-pre-wrap break-words bg-slate-50 rounded-lg p-2 text-slate-600 max-h-64 overflow-y-auto">
+            {diag.lines.length === 0 ? "No events yet." : [...diag.lines].reverse().join("\n")}
+          </pre>
+          <div className="flex gap-3">
+            <button onClick={() => void load()} className="font-medium text-indigo-600">
+              Refresh
+            </button>
+            <button onClick={() => void copy()} className="font-medium text-indigo-600">
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button onClick={() => void clear()} className="font-medium text-slate-400 hover:text-rose-600">
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+    </details>
   );
 }

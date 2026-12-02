@@ -9,6 +9,10 @@ import android.content.Intent;
  * GeofenceRegistrar) whenever the phone connects to a Wi-Fi network — even
  * with the app closed. In Wi-Fi mode, joining the office network while inside
  * the office geofence is the arrival; see PresenceGate for the full rules.
+ *
+ * Not the only path: WifiJobs' arrival job re-checks too, because this
+ * callback can be delayed or dropped by the phone, and can arrive before
+ * Android reveals the network's name.
  */
 public class WifiReceiver extends BroadcastReceiver {
 
@@ -25,12 +29,20 @@ public class WifiReceiver extends BroadcastReceiver {
         PresenceGate.Action action = PresenceGate.onWifiJoined(state, office.wifiSsid, ssid, today);
         GeofenceStore.savePresence(context, state);
 
-        // Reconnected to office Wi-Fi while already at the office (cafeteria →
-        // desk): the earlier drop was cleared by onWifiJoined; re-arm the job
-        // so the NEXT drop is caught. (A fresh arrival arms it in apply.)
-        if (action == PresenceGate.Action.NONE && state.atOffice
-            && PresenceGate.ssidMatches(office.wifiSsid, ssid)) {
-            WifiLostJob.schedule(context);
+        AutoPunchLog.log(context, "wifi-connected", AutoPunchLog.describeWifi(context)
+            + " -> " + action + " (" + AutoPunchLog.describe(state) + ")");
+
+        if (action == PresenceGate.Action.NONE) {
+            if (state.atOffice && PresenceGate.ssidMatches(office.wifiSsid, ssid)) {
+                // Reconnected while already at the office (cafeteria → desk):
+                // onWifiJoined cleared the earlier drop; re-arm so the NEXT
+                // drop is caught. (A fresh arrival arms it in apply.)
+                WifiJobs.scheduleLost(context);
+            } else if (PresenceGate.awaitingWifi(state, office.wifiSsid, today)) {
+                // In the building but the name didn't match — possibly read
+                // before Android revealed it. Look again shortly.
+                WifiJobs.scheduleArrival(context, 1);
+            }
         }
 
         AutoPunchEvents.apply(context, office, action, now);

@@ -1,7 +1,11 @@
 package com.timesheet.app.geofence;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.wifi.WifiInfo;
+import android.os.Build;
 import android.net.wifi.WifiManager;
 
 /** Reads the Wi-Fi network the phone is currently connected to. */
@@ -33,5 +37,20 @@ final class WifiUtil {
     static String currentSsid(Context ctx) {
         String[] w = current(ctx);
         return w == null ? null : w[0];
+    }
+
+    /**
+     * Whether the active network is Wi-Fi, regardless of whether Android will
+     * reveal its name. Tells "name hidden" apart from "not on Wi-Fi".
+     */
+    static boolean onWifiTransport(Context ctx) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false; // Wi-Fi mode needs 23+.
+        ConnectivityManager cm =
+            (ConnectivityManager) ctx.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return false;
+        Network n = cm.getActiveNetwork();
+        if (n == null) return false;
+        NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+        return caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
     }
 }
